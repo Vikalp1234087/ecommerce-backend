@@ -1,5 +1,6 @@
 import express from 'express';
 import type { Request, Response } from 'express';
+import {pool} from "./config/db.js";
 
 const app  = express();
 
@@ -9,6 +10,36 @@ app.get('/health' ,(req : Request,res : Response)=>{
             status: "ok"
         });
 } );
+
+interface Products {
+    id:number,
+    name:string,
+    price:number,
+    description:string,
+    stock:number,
+    category:string,
+}
+const products:Products[] =[];
+
+app.get('/api/v1/products',async (req,res)=>{
+    try {
+        const result = await pool.query(
+            "SELECT id, name, price FROM products"
+        );
+
+        res.status(200).json({
+            products : result.rows
+        })
+    }catch(error){
+        console.error("Error fetching products:", error);
+
+        res.status(500).json({
+      message: "Internal server error"
+    });
+    }
+})
+
+
 
 app.listen(3000,()=>{
     console.log("server running on port 3000");
