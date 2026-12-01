@@ -39,7 +39,33 @@ app.get('/api/v1/products',async (req,res)=>{
     }
 })
 
+app.get('/api/v1/products/:id', async(req,res) => {
+    const id = req.params.id;
 
+    try{
+        const result = await pool.query(
+            "SELECT id,name,price FROM products where id = $1",[id]
+        );
+
+        if(result.rows.length === 0){
+            return res.status(404).json({
+            message: "Product not found"
+        });
+        }
+
+        res.status(200).json({
+        product: result.rows[0]
+        });
+    }catch(error){
+        console.error(error);
+        res.status(500).json({
+        message: "Internal server error"
+        });
+    }
+
+    
+
+})
 
 app.listen(3000,()=>{
     console.log("server running on port 3000");
