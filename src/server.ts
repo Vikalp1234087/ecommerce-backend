@@ -1,6 +1,7 @@
 import express from 'express';
 import type { Request, Response } from 'express';
 import {pool} from "./config/db.js";
+import {AppError} from "./utils/AppError.js"
 
 const app  = express();
 app.use(express.json());
@@ -22,7 +23,7 @@ interface Products {
 }
 const products:Products[] =[];
 
-app.get('/api/v1/products',async (req,res)=>{
+app.get('/api/v1/products',async (req,res,next)=>{
     try {
         const result = await pool.query(
             "SELECT id, name, price FROM products"
@@ -32,15 +33,11 @@ app.get('/api/v1/products',async (req,res)=>{
             products : result.rows
         })
     }catch(error){
-        console.error("Error fetching products:", error);
-
-        res.status(500).json({
-      message: "Internal server error"
-    });
+       next(error);
     }
 })
 
-app.get('/api/v1/products/:id', async(req,res) => {
+app.get('/api/v1/products/:id', async(req,res,next) => {
     const id = req.params.id;
 
     try{
@@ -51,26 +48,21 @@ app.get('/api/v1/products/:id', async(req,res) => {
         //console.log(result);
 
         if(result.rows.length === 0){
-            return res.status(404).json({
-            message: "Product not found"
-        });
+           throw new AppError("Product not found", 404);
         }
 
         res.status(200).json({
         product: result.rows[0]
         });
     }catch(error){
-        console.error(error);
-        res.status(500).json({
-        message: "Internal server error"
-        });
+        next(error);
     }
 
     
 
 })
 
-app.post('/api/v1/products', async(req,res) => {
+app.post('/api/v1/products', async(req,res,next) => {
 
     try{
 
@@ -91,9 +83,7 @@ app.post('/api/v1/products', async(req,res) => {
         
         if(trimmedname.length == 0)
             {
-                    return res.status(400).json({
-                message: "Product name cannot be empty"
-            }); 
+                throw new AppError("Product not found", 400);
             }
         const result = await pool.query(`INSERT INTO products (id,name ,price) values  ($1,$2,$3) RETURNING  *`,[id,trimmedname,price]);
         //nsole.log(result);
@@ -104,17 +94,12 @@ app.post('/api/v1/products', async(req,res) => {
 
     }catch(error){
 
-        console.error(error);
-
-        res.status(500).json({
-            message: "Internal server error"
-        });
-
+        next(error);
     }
     
 })
 
-app.put('/api/v1/products/:id',async(req,res) => {
+app.put('/api/v1/products/:id',async(req,res,next) => {
 
     try {
 
@@ -132,9 +117,7 @@ app.put('/api/v1/products/:id',async(req,res) => {
         const trimmedname = name.trim();
 
         if (trimmedname.length === 0) {
-            return res.status(400).json({
-                message: "Product name cannot be empty"
-            });
+            throw new AppError("Product not found", 404);
         }
 
         // Check price
@@ -165,16 +148,13 @@ app.put('/api/v1/products/:id',async(req,res) => {
         })
 
     }catch(error){
-        console.log(error);
-        res.status(404).json({
-            message:`No product found with id ${req.params.id}`
-        })
+        next(error);
     }
     
 
 })
 
-app.delete('/api/v1/products/:id',async(req,res) => {
+app.delete('/api/v1/products/:id',async(req,res,next) => {
 
     try {
 
@@ -190,10 +170,8 @@ app.delete('/api/v1/products/:id',async(req,res) => {
     );
 
         if (result.rows.length === 0) {
-        return res.status(404).json({
-            message: "Product not found"
-        });
-    }
+            throw new AppError("Product not found", 404);
+        }
 
         res.status(200).json({
             message:"value deleted successfully",
@@ -201,14 +179,28 @@ app.delete('/api/v1/products/:id',async(req,res) => {
         })
 
     }catch(error){
-        console.log(error);
-        res.status(500).json({
-            message:`No product found with id ${req.params.id}`
-        })
+        next(error);
     }
     
 
 })
+
+app.use((err: Error, req: Request, res: Response, next: express.NextFunction) => {
+    console.error(err);
+
+    console.log("Is AppError?", err instanceof AppError);
+
+
+    if (err instanceof AppError) {
+        return res.status(err.statusCode).json({
+            message: err.message
+        });
+    }
+
+    res.status(500).json({
+        message: "Internal server error"
+    });
+});
 
 app.listen(3000,()=>{
     console.log("server running on port 3000");
