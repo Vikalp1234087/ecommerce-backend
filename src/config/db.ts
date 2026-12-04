@@ -3,7 +3,7 @@ import dotenv from "dotenv";
 
 dotenv.config();
 
-console.log("Password loaded:", Boolean(process.env.DB_PASSWORD));
+// console.log("Password loaded:", Boolean(process.env.DB_PASSWORD));
 
 export const pool = new Pool({
     user: process.env.DB_USER,
