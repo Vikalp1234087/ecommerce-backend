@@ -2,6 +2,7 @@
 import type { Request, Response, NextFunction } from "express";
 import { pool } from "../config/db.js";
 import { AppError } from "../utils/AppError.js";
+import {getAllProductsService,getProductByIdService,createProductService,updateProductService,deleteProductService} from "../services/product.service.js";
 
 // 1. GET ALL PRODUCTS
 export const getAllProducts = async (
@@ -10,12 +11,10 @@ export const getAllProducts = async (
     next: NextFunction
 ) => {
     try {
-        const result = await pool.query(
-            "SELECT id, name, price FROM products"
-        );
+        const products = await getAllProductsService();
 
         res.status(200).json({
-            products: result.rows
+            products: products
         });
 
     } catch (error) {
@@ -33,17 +32,21 @@ export const getProductById = async (
     try {
         const id = req.params.id;
 
-        const result = await pool.query(
-            "SELECT id, name, price FROM products WHERE id = $1",
-            [id]
-        );
+        if (typeof id !== 'string') {
+        return res.status(400).json({ error: 'ID must be Valid' });
+        }
 
-        if (result.rows.length === 0) {
+        const result = await getProductByIdService(id);
+
+        const nonEmpty = result !== null && typeof result === 'object' && Object.keys(result).length > 0;
+
+
+        if (!nonEmpty) {
             throw new AppError("Product not found", 404);
         }
 
         res.status(200).json({
-            product: result.rows[0]
+            product: result
         });
 
     } catch (error) {
@@ -79,16 +82,11 @@ export const createProduct = async (
             });
         }
 
-        const result = await pool.query(
-            `INSERT INTO products (id, name, price)
-             VALUES ($1, $2, $3)
-             RETURNING *`,
-            [id, trimmedName, price]
-        );
+        const result = await createProductService(id,trimmedName,price);
 
         res.status(201).json({
             message: "Product created successfully",
-            product: result.rows[0]
+            product: result
         });
 
     } catch (error) {
@@ -105,7 +103,14 @@ export const updateProduct = async (
 ) => {
     try {
         const productId = req.params.id;
+        
         const { name, price } = req.body;
+
+        if (typeof productId !== "string") {
+            return res.status(400).json({
+                message: "ID must be valid"
+            });
+        }
 
         if (
             typeof name !== "string" ||
@@ -128,21 +133,21 @@ export const updateProduct = async (
             });
         }
 
-        const result = await pool.query(
-            `UPDATE products
-             SET name = $1, price = $2
-             WHERE id = $3
-             RETURNING *`,
-            [trimmedName, price, productId]
-        );
 
-        if (result.rows.length === 0) {
+        const result = await updateProductService(productId,trimmedName,price);
+
+         const nonEmpty = result !== null && typeof result === 'object' && Object.keys(result).length > 0;
+
+
+        if (!nonEmpty) {
             throw new AppError("Product not found", 404);
         }
 
+        console.log(result);
+
         res.status(200).json({
             message: "Product updated successfully",
-            product: result.rows[0]
+            product: result
         });
 
     } catch (error) {
@@ -160,20 +165,27 @@ export const deleteProduct = async (
     try {
         const productId = req.params.id;
 
-        const result = await pool.query(
-            `DELETE FROM products
-             WHERE id = $1
-             RETURNING *`,
-            [productId]
-        );
+        if(typeof productId !== "string"){
+            return res.status(400).json({
+                "message": "ID must be valid"
+            })
+        }
 
-        if (result.rows.length === 0) {
+        const result = await deleteProductService(productId);
+        
+
+        
+         const nonEmpty = result !== null && typeof result === 'object' && Object.keys(result).length > 0;
+
+
+        if (!nonEmpty) {
             throw new AppError("Product not found", 404);
         }
 
+
         res.status(200).json({
             message: "Product deleted successfully",
-            product: result.rows[0]
+            product: result
         });
 
     } catch (error) {
