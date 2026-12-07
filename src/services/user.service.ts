@@ -2,6 +2,7 @@
 import { pool } from "../config/db.js";
 import bcrypt from "bcrypt";
 import { AppError } from "../utils/AppError.js";
+import jwt from "jsonwebtoken";
 
 
 export const registerUserService = async (
@@ -98,3 +99,52 @@ export const deleteUserService = async (id: string) => {
 
     return result.rows[0];
 };
+
+
+export const loginUserService = async (
+     email: string,
+    password: string
+) => {
+   const result = await pool.query(
+        `SELECT id, name, email, password
+         FROM users
+         WHERE email = $1`,
+        [email]
+    );
+
+    if (result.rows.length === 0) {
+        throw new AppError("Invalid email or password", 401);
+    }
+
+    const user = result.rows[0];
+
+    const isPasswordValid = await bcrypt.compare(
+        password,
+        user.password
+    );
+
+    if (!isPasswordValid) {
+        throw new AppError("Invalid email or password", 401);
+    }
+
+    // 3. Generate JWT
+    const token = jwt.sign(
+        {
+            userId: user.id
+        },
+        process.env.JWT_SECRET!,
+        {
+            expiresIn: "1d"
+        }
+    );
+
+    // 4. Return user information and token
+    return {
+        user: {
+            id: user.id,
+            name: user.name,
+            email: user.email
+        },
+        token
+    };
+}

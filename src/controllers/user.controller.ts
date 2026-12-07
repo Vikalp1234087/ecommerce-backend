@@ -3,6 +3,7 @@ import type { Request, Response, NextFunction } from "express";
 import { registerUserService,getAllUsersService,getUserByIdService ,updateUserService,
     deleteUserService} from "../services/user.service.js";
 import {AppError} from "../utils/AppError.js"
+import { loginUserService } from "../services/user.service.js";
 
 
 export const registerUser = async (
@@ -137,6 +138,38 @@ export const deleteUser = async (
         res.status(200).json({
             message: "User deleted successfully",
             user
+        });
+
+    } catch (error) {
+        next(error);
+    }
+};
+
+
+
+export const loginUser = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+) => {
+    try {
+        const { email, password } = req.body;
+
+        // Validate input
+        if (!email || !password) {
+            throw new AppError(
+                "Email and password are required",
+                400
+            );
+        }
+
+        // Call login service
+        const result = await loginUserService(email, password);
+
+        res.status(200).json({
+            message: "Login successful",
+            user: result.user,
+            token: result.token
         });
 
     } catch (error) {
