@@ -5,6 +5,7 @@ import type { Request, Response } from "express";
 import { AppError } from "./utils/AppError.js";
 import productRoutes from "./routes/product.routes.js";
 import userRoutes from "../src/routes/user.routes.js";
+import orderRoutes from "./routes/order.routes.js";
 
 const app = express();
 
@@ -13,6 +14,7 @@ app.use(express.json());
 // Register product routes
 app.use("/api/v1/products", productRoutes);
 app.use("/api/v1/users", userRoutes);
+app.use("/api/v1/orders", orderRoutes);
 
 // Health check
 app.get("/health", (req: Request, res: Response) => {
