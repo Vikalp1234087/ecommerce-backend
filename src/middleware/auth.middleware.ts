@@ -1,4 +1,3 @@
-
 import type { Request, Response, NextFunction } from "express";
 import jwt, { type JwtPayload } from "jsonwebtoken";
 import { AppError } from "../utils/AppError.js";
@@ -41,12 +40,26 @@ export const authenticateUser = (
         }
 
         req.user = {
-            id: decoded.userId
+            id: decoded.userId,
+            role : decoded.role
         };
 
         next();
 
     } catch (error) {
+        if (error instanceof AppError) {
+            next(error);
+            return;
+        }
+
+        if (
+            error instanceof Error &&
+            (error.name === "JsonWebTokenError" || error.name === "TokenExpiredError")
+        ) {
+            next(new AppError("Invalid or expired token", 401));
+            return;
+        }
+
         next(error);
     }
 };

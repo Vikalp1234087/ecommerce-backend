@@ -106,9 +106,9 @@ export const loginUserService = async (
     password: string
 ) => {
    const result = await pool.query(
-        `SELECT id, name, email, password
-         FROM users
-         WHERE email = $1`,
+        `SELECT id, name, email, password, role
+        FROM users
+        WHERE email = $1`,
         [email]
     );
 
@@ -130,7 +130,8 @@ export const loginUserService = async (
     // 3. Generate JWT
     const token = jwt.sign(
         {
-            userId: user.id
+            userId: user.id,
+            role: user.role
         },
         process.env.JWT_SECRET!,
         {
@@ -143,7 +144,8 @@ export const loginUserService = async (
         user: {
             id: user.id,
             name: user.name,
-            email: user.email
+            email: user.email,
+            role: user.role
         },
         token
     };

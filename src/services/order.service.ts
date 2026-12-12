@@ -121,3 +121,100 @@ export const createOrderService = async (
     }
 
 }
+
+interface OrderRow {
+    order_id: number;
+    user_id: number;
+    amount: string;
+    product_id: number;
+    product_name: string;
+    quantity: number;
+    purchase_price: string;
+}
+
+export const getAllOrdersService = async (userId: number) => {
+    const result = await pool.query<OrderRow>(
+        `SELECT
+            orders.id AS order_id,
+            orders.user_id,
+            orders.amount,
+            products.id AS product_id,
+            products.name AS product_name,
+            order_items.quantity,
+            order_items.price AS purchase_price
+        FROM orders
+        JOIN order_items
+            ON orders.id = order_items.order_id
+        JOIN products
+            ON order_items.product_id = products.id
+        WHERE orders.user_id = $1
+        ORDER BY orders.id DESC`,
+        [userId]
+    );
+
+    const orders = new Map();
+
+    for (const row of result.rows) {
+        if (!orders.has(row.order_id)) {
+            orders.set(row.order_id, {
+                orderId: row.order_id,
+                userId: row.user_id,
+                amount: row.amount,
+                items: []
+            });
+        }
+
+        orders.get(row.order_id).items.push({
+            productId: row.product_id,
+            productName: row.product_name,
+            quantity: row.quantity,
+            price: row.purchase_price
+        });
+    }
+
+    return Array.from(orders.values());
+};
+
+const getOrderByIdService = async (
+    orderId: string,
+    userId: number
+) => {
+        const result = await pool.query(
+            `SELECT
+            orders.id AS order_id,
+            orders.user_id,
+            orders.amount,
+            products.id AS product_id,
+            products.name AS product_name,
+            order_items.quantity,
+            order_items.price AS purchase_price
+        FROM orders
+        JOIN order_items
+            ON orders.id = order_items.order_id
+        JOIN products
+            ON order_items.product_id = products.id
+        WHERE orders.id = $1
+        AND orders.user_id = $2`,
+        [orderId, userId]
+
+        );
+        if(result.rows.length === 0){
+            return null;
+        }
+
+
+        const order = {
+        id: result.rows[0].order_id,
+        userId: result.rows[0].user_id,
+        amount: result.rows[0].amount,
+        items: result.rows.map((row) => ({
+            productId: row.product_id,
+            productName: row.product_name,
+            quantity: row.quantity,
+            price: row.purchase_price
+        }))
+    };
+    return order;
+}
+
+export { getOrderByIdService };
