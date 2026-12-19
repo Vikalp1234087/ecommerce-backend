@@ -1,7 +1,7 @@
 import type { Request, Response, NextFunction } from "express";
 import { createOrderService } from "../services/order.service.js";
 import { AppError} from "../utils/AppError.js"
-import {getAllOrdersService,getOrderByIdService} from "../services/order.service.js"
+import {getAllOrdersService,getOrderByIdService,updateOrderStatusService} from "../services/order.service.js"
 
 export const createOrder = async (
     req:Request,
@@ -46,9 +46,7 @@ export const getAllOrdersController = async (
     next: NextFunction
 ) => {
     try {
-        const userId = req.user!.id;
-
-        const orders = await getAllOrdersService(userId);
+        const orders = await getAllOrdersService();
 
         res.status(200).json({
             message: "Orders fetched successfully",
@@ -85,7 +83,8 @@ export const getOrderByIdController = async (
 
         const order = await getOrderByIdService(
             orderId,
-            userId
+            userId,
+            req.user!.role
         );
 
         if (!order) {
@@ -97,6 +96,56 @@ export const getOrderByIdController = async (
         return res.status(200).json({
             message: "Order fetched successfully",
             order
+        });
+
+    } catch (error) {
+        next(error);
+    }
+};
+
+
+const validStatuses = [
+    "pending",
+    "confirmed",
+    "shipped",
+    "delivered",
+    "cancelled"
+] as const;
+
+export const updateOrderStatusController = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+) => {
+    try {
+        const orderId = req.params.id;
+        const { status } = req.body;
+
+        // Validate order ID
+        if (
+            typeof orderId !== "string" ||
+            !/^\d+$/.test(orderId) ||
+            Number(orderId) <= 0
+        ) {
+            throw new AppError("Invalid order ID", 400);
+        }
+
+        // Validate status
+        if (
+            typeof status !== "string" ||
+            !validStatuses.includes(status as typeof validStatuses[number])
+        ) {
+            throw new AppError("Invalid order status", 400);
+        }
+
+        const updatedOrder = await updateOrderStatusService(
+            Number(orderId),
+            status as typeof validStatuses[number]
+        );
+
+        res.status(200).json({
+            message: "Order status updated successfully",
+            order: updatedOrder
         });
 
     } catch (error) {

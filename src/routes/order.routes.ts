@@ -2,7 +2,8 @@ import { Router } from "express";
 import {
     createOrder,
     getAllOrdersController,
-    getOrderByIdController
+    getOrderByIdController,
+    updateOrderStatusController
 } from "../controllers/order.controller.js";
 
 import { authenticateUser } from "../middleware/auth.middleware.js";
@@ -18,5 +19,12 @@ router.get("/", authenticateUser, authorizeAdmin, getAllOrdersController);
 
 // Get order by ID: authenticated user
 router.get("/:id", authenticateUser, getOrderByIdController);
+
+router.patch(
+    "/:id/status",
+    authenticateUser,
+    authorizeAdmin,
+    updateOrderStatusController
+);
 
 export default router;

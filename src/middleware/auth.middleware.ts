@@ -4,6 +4,7 @@ import { AppError } from "../utils/AppError.js";
 
 interface CustomJwtPayload extends JwtPayload {
     userId: number;
+    role: "user" | "admin";
 }
 
 export const authenticateUser = (
@@ -30,11 +31,12 @@ export const authenticateUser = (
             throw new Error("JWT_SECRET is not configured");
         }
 
-        const decoded = jwt.verify(token, secret);
+        const decoded = jwt.verify(token, secret) as CustomJwtPayload | string;
 
         if (
             typeof decoded === "string" ||
-            typeof decoded.userId !== "number"
+            typeof decoded.userId !== "number" ||
+            (decoded.role !== "user" && decoded.role !== "admin")
         ) {
             throw new AppError("Invalid token payload", 401);
         }

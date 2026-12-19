@@ -132,7 +132,7 @@ interface OrderRow {
     purchase_price: string;
 }
 
-export const getAllOrdersService = async (userId: number) => {
+export const getAllOrdersService = async () => {
     const result = await pool.query<OrderRow>(
         `SELECT
             orders.id AS order_id,
@@ -147,12 +147,20 @@ export const getAllOrdersService = async (userId: number) => {
             ON orders.id = order_items.order_id
         JOIN products
             ON order_items.product_id = products.id
-        WHERE orders.user_id = $1
-        ORDER BY orders.id DESC`,
-        [userId]
+        ORDER BY orders.id DESC`
     );
 
-    const orders = new Map();
+    const orders = new Map<number, {
+        orderId: number;
+        userId: number;
+        amount: string;
+        items: {
+            productId: number;
+            productName: string;
+            quantity: number;
+            price: string;
+        }[];
+    }>();
 
     for (const row of result.rows) {
         if (!orders.has(row.order_id)) {
@@ -164,7 +172,7 @@ export const getAllOrdersService = async (userId: number) => {
             });
         }
 
-        orders.get(row.order_id).items.push({
+        orders.get(row.order_id)!.items.push({
             productId: row.product_id,
             productName: row.product_name,
             quantity: row.quantity,
@@ -177,9 +185,10 @@ export const getAllOrdersService = async (userId: number) => {
 
 const getOrderByIdService = async (
     orderId: string,
-    userId: number
+    userId: number,
+    role: "user" | "admin"
 ) => {
-        const result = await pool.query(
+        const result = await pool.query<OrderRow>(
             `SELECT
             orders.id AS order_id,
             orders.user_id,
@@ -194,8 +203,8 @@ const getOrderByIdService = async (
         JOIN products
             ON order_items.product_id = products.id
         WHERE orders.id = $1
-        AND orders.user_id = $2`,
-        [orderId, userId]
+        ${role === "admin" ? "" : "AND orders.user_id = $2"}`,
+            role === "admin" ? [orderId] : [orderId, userId]
 
         );
         if(result.rows.length === 0){
@@ -203,18 +212,85 @@ const getOrderByIdService = async (
         }
 
 
+        const firstRow = result.rows[0];
+
+        if (!firstRow) {
+            return null;
+        }
+
         const order = {
-        id: result.rows[0].order_id,
-        userId: result.rows[0].user_id,
-        amount: result.rows[0].amount,
-        items: result.rows.map((row) => ({
-            productId: row.product_id,
-            productName: row.product_name,
-            quantity: row.quantity,
-            price: row.purchase_price
-        }))
+            id: firstRow.order_id,
+            userId: firstRow.user_id,
+            amount: firstRow.amount,
+            items: result.rows.map((row: OrderRow) => ({
+                productId: row.product_id,
+                productName: row.product_name,
+                quantity: row.quantity,
+                price: row.purchase_price
+            }))
+        
     };
     return order;
 }
 
 export { getOrderByIdService };
+
+
+type OrderStatus =
+    | "pending"
+    | "confirmed"
+    | "shipped"
+    | "delivered"
+    | "cancelled";
+
+const allowedTransitions: Record<OrderStatus, OrderStatus[]> = {
+    pending: ["confirmed", "cancelled"],
+    confirmed: ["shipped", "cancelled"],
+    shipped: ["delivered"],
+    delivered: [],
+    cancelled: []
+};
+
+export const updateOrderStatusService = async (
+    orderId: number,
+    newStatus: OrderStatus
+) => {
+    // Check whether the order exists and get its current status
+    const result = await pool.query(
+        `SELECT id, status
+         FROM orders
+         WHERE id = $1`,
+        [orderId]
+    );
+
+    if (result.rows.length === 0) {
+        throw new AppError("Order not found", 404);
+    }
+
+    const orderRow = result.rows[0];
+
+    if (!orderRow) {
+        throw new AppError("Order not found", 404);
+    }
+
+    const currentStatus = orderRow.status as OrderStatus;
+
+    // Check whether this transition is allowed
+    if (!allowedTransitions[currentStatus].includes(newStatus)) {
+        throw new AppError(
+            `Cannot change order status from ${currentStatus} to ${newStatus}`,
+            400
+        );
+    }
+
+    // Update the order status
+    const updatedOrder = await pool.query(
+        `UPDATE orders
+         SET status = $1
+         WHERE id = $2
+         RETURNING *`,
+        [newStatus, orderId]
+    );
+
+    return updatedOrder.rows[0];
+};
