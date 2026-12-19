@@ -1,6 +1,4 @@
-
 import type { Request, Response, NextFunction } from "express";
-import { pool } from "../config/db.js";
 import { AppError } from "../utils/AppError.js";
 import {getAllProductsService,getProductByIdService,createProductService,updateProductService,deleteProductService} from "../services/product.service.js";
 

@@ -1,29 +1,33 @@
-
-import { pool } from "../config/db.js";
+import { prisma } from "../config/db.js";
 import { AppError } from "../utils/AppError.js";
 
 // 1. GET ALL PRODUCTS
 export const getAllProductsService = async () => {
-    const result = await pool.query(
-        "SELECT id, name, price FROM products"
-    );
-
-    return result.rows;
+    return prisma.products.findMany({
+        select: { id: true, name: true, price: true },
+        orderBy: { id: "asc" }
+    });
 };
 
 
 // 2. GET PRODUCT BY ID
 export const getProductByIdService = async (id: string) => {
-    const result = await pool.query(
-        "SELECT id, name, price FROM products WHERE id = $1",
-        [id]
-    );
+    const productId = Number(id);
 
-    if (result.rows.length === 0) {
+    if (!Number.isInteger(productId) || productId <= 0) {
+        throw new AppError("Invalid product ID", 400);
+    }
+
+    const product = await prisma.products.findUnique({
+        where: { id: productId },
+        select: { id: true, name: true, price: true }
+    });
+
+    if (!product) {
         throw new AppError("Product not found", 404);
     }
 
-    return result.rows[0];
+    return product;
 };
 
 
@@ -33,14 +37,9 @@ export const createProductService = async (
     name: string,
     price: number
 ) => {
-    const result = await pool.query(
-        `INSERT INTO products (id, name, price)
-         VALUES ($1, $2, $3)
-         RETURNING *`,
-        [id, name, price]
-    );
-
-    return result.rows[0];
+    return prisma.products.create({
+        data: { id, name, price }
+    });
 };
 
 
@@ -50,34 +49,36 @@ export const updateProductService = async (
     name: string,
     price: number
 ) => {
-    const result = await pool.query(
-        `UPDATE products
-         SET name = $1, price = $2
-         WHERE id = $3
-         RETURNING *`,
-        [name, price, id]
-    );
+    const productId = Number(id);
 
-    if (result.rows.length === 0) {
-        throw new AppError("Product not found", 404);
+    if (!Number.isInteger(productId) || productId <= 0) {
+        throw new AppError("Invalid product ID", 400);
     }
 
-    return result.rows[0];
+    try {
+        return await prisma.products.update({
+            where: { id: productId },
+            data: { name, price }
+        });
+    } catch {
+        throw new AppError("Product not found", 404);
+    }
 };
 
 
 // 5. DELETE PRODUCT
 export const deleteProductService = async (id: string) => {
-    const result = await pool.query(
-        `DELETE FROM products
-         WHERE id = $1
-         RETURNING *`,
-        [id]
-    );
+    const productId = Number(id);
 
-    if (result.rows.length === 0) {
-        throw new AppError("Product not found", 404);
+    if (!Number.isInteger(productId) || productId <= 0) {
+        throw new AppError("Invalid product ID", 400);
     }
 
-    return result.rows[0];
+    try {
+        return await prisma.products.delete({
+            where: { id: productId }
+        });
+    } catch {
+        throw new AppError("Product not found", 404);
+    }
 };

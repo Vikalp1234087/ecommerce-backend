@@ -1,5 +1,5 @@
-import {AppError} from "../utils/AppError.js";
-import {pool} from "../config/db.js";
+import { AppError } from "../utils/AppError.js";
+import { prisma } from "../config/db.js";
 
 
 interface OrderItemInput {
@@ -27,214 +27,112 @@ export const createOrderService = async (
         }
     }
 
-    const client = await pool.connect();
-
-    let transactionStarted = false;
-    
-    try {
-
-        await client.query("BEGIN");
-        transactionStarted = true;
-
+    return prisma.$transaction(async (tx) => {
         let totalPaise = 0;
-        const purchasedItems = [];
+        const purchasedItems: Array<{
+            product_id: number;
+            quantity: number;
+            price: number;
+        }> = [];
 
-        for(const item of items){
+        for (const item of items) {
+            const product = await tx.products.findUnique({
+                where: { id: item.product_id },
+                select: { id: true, price: true }
+            });
 
-            
-
-            const productResult = await client.query(
-                `SELECT id, price
-                 FROM products
-                 WHERE id = $1`,
-                [item.product_id]
-            );
-
-            if (productResult.rows.length === 0) {
-                throw new AppError(
-                    `Product ${item.product_id} not found`,
-                    404
-                );
+            if (!product) {
+                throw new AppError(`Product ${item.product_id} not found`, 404);
             }
 
-            const product = productResult.rows[0];
-
-            const priceInPaise = Math.round(
-                Number(product.price) * 100
-            );
-
+            const priceInPaise = Math.round(Number(product.price) * 100);
             totalPaise += priceInPaise * item.quantity;
-
             purchasedItems.push({
                 product_id: product.id,
                 quantity: item.quantity,
-                price: product.price
+                price: Number(product.price)
             });
-
-
         }
 
-        // Convert total paise back to rupees
         const totalAmount = (totalPaise / 100).toFixed(2);
 
-        // Create order
-        const orderResult = await client.query(
-            `INSERT INTO orders (user_id, amount)
-             VALUES ($1, $2)
-             RETURNING *`,
-            [userId, totalAmount]
-        );
-
-        const order = orderResult.rows[0];
-
-        // Insert individual order items
-        for (const item of purchasedItems) {
-
-            await client.query(
-                `INSERT INTO order_items
-                 (order_id, product_id, quantity, price)
-                 VALUES ($1, $2, $3, $4)`,
-                [
-                    order.id,
-                    item.product_id,
-                    item.quantity,
-                    item.price
-                ]
-            );
-        }
-
-        // Save all changes
-        await client.query("COMMIT");
-        transactionStarted = false;
-
-        return order;
-
-    }catch(error){
-        if (transactionStarted) {
-            await client.query("ROLLBACK");
-        }
-
-        throw error;
-
-    }finally {
-        client.release();
-    }
-
-}
-
-interface OrderRow {
-    order_id: number;
-    user_id: number;
-    amount: string;
-    product_id: number;
-    product_name: string;
-    quantity: number;
-    purchase_price: string;
+        return tx.orders.create({
+            data: {
+                user_id: userId,
+                amount: totalAmount,
+                order_items: {
+                    create: purchasedItems.map((item) => ({
+                        product_id: item.product_id,
+                        quantity: item.quantity,
+                        price: item.price
+                    }))
+                }
+            }
+        });
+    });
 }
 
 export const getAllOrdersService = async () => {
-    const result = await pool.query<OrderRow>(
-        `SELECT
-            orders.id AS order_id,
-            orders.user_id,
-            orders.amount,
-            products.id AS product_id,
-            products.name AS product_name,
-            order_items.quantity,
-            order_items.price AS purchase_price
-        FROM orders
-        JOIN order_items
-            ON orders.id = order_items.order_id
-        JOIN products
-            ON order_items.product_id = products.id
-        ORDER BY orders.id DESC`
-    );
+    const orders = await prisma.orders.findMany({
+        include: {
+            order_items: {
+                include: { products: true }
+            }
+        },
+        orderBy: { id: "desc" }
+    });
 
-    const orders = new Map<number, {
-        orderId: number;
-        userId: number;
-        amount: string;
-        items: {
-            productId: number;
-            productName: string;
-            quantity: number;
-            price: string;
-        }[];
-    }>();
+    return orders.map((order) => ({
+        orderId: order.id,
+        userId: order.user_id,
+        amount: order.amount.toFixed(2),
+        items: order.order_items.map((item) => ({
+            productId: item.product_id,
+            productName: item.products.name,
+            quantity: item.quantity,
+            price: item.price.toFixed(2)
+        }))
+    }));
+}
 
-    for (const row of result.rows) {
-        if (!orders.has(row.order_id)) {
-            orders.set(row.order_id, {
-                orderId: row.order_id,
-                userId: row.user_id,
-                amount: row.amount,
-                items: []
-            });
-        }
-
-        orders.get(row.order_id)!.items.push({
-            productId: row.product_id,
-            productName: row.product_name,
-            quantity: row.quantity,
-            price: row.purchase_price
-        });
-    }
-
-    return Array.from(orders.values());
-};
-
-const getOrderByIdService = async (
+export const getOrderByIdService = async (
     orderId: string,
     userId: number,
     role: "user" | "admin"
 ) => {
-        const result = await pool.query<OrderRow>(
-            `SELECT
-            orders.id AS order_id,
-            orders.user_id,
-            orders.amount,
-            products.id AS product_id,
-            products.name AS product_name,
-            order_items.quantity,
-            order_items.price AS purchase_price
-        FROM orders
-        JOIN order_items
-            ON orders.id = order_items.order_id
-        JOIN products
-            ON order_items.product_id = products.id
-        WHERE orders.id = $1
-        ${role === "admin" ? "" : "AND orders.user_id = $2"}`,
-            role === "admin" ? [orderId] : [orderId, userId]
+    const numericOrderId = Number(orderId);
 
-        );
-        if(result.rows.length === 0){
-            return null;
+    if (!Number.isInteger(numericOrderId) || numericOrderId <= 0) {
+        return null;
+    }
+
+    const order = await prisma.orders.findFirst({
+        where: role === "admin"
+            ? { id: numericOrderId }
+            : { id: numericOrderId, user_id: userId },
+        include: {
+            order_items: {
+                include: { products: true }
+            }
         }
+    });
 
+    if (!order) {
+        return null;
+    }
 
-        const firstRow = result.rows[0];
-
-        if (!firstRow) {
-            return null;
-        }
-
-        const order = {
-            id: firstRow.order_id,
-            userId: firstRow.user_id,
-            amount: firstRow.amount,
-            items: result.rows.map((row: OrderRow) => ({
-                productId: row.product_id,
-                productName: row.product_name,
-                quantity: row.quantity,
-                price: row.purchase_price
-            }))
-        
+    return {
+        id: order.id,
+        userId: order.user_id,
+        amount: order.amount.toFixed(2),
+        items: order.order_items.map((item) => ({
+            productId: item.product_id,
+            productName: item.products.name,
+            quantity: item.quantity,
+            price: item.price.toFixed(2)
+        }))
     };
-    return order;
 }
-
-export { getOrderByIdService };
-
 
 type OrderStatus =
     | "pending"
@@ -255,42 +153,26 @@ export const updateOrderStatusService = async (
     orderId: number,
     newStatus: OrderStatus
 ) => {
-    // Check whether the order exists and get its current status
-    const result = await pool.query(
-        `SELECT id, status
-         FROM orders
-         WHERE id = $1`,
-        [orderId]
-    );
+    const order = await prisma.orders.findUnique({
+        where: { id: orderId },
+        select: { id: true, status: true }
+    });
 
-    if (result.rows.length === 0) {
+    if (!order) {
         throw new AppError("Order not found", 404);
     }
 
-    const orderRow = result.rows[0];
+    const currentStatus = order.status as OrderStatus;
 
-    if (!orderRow) {
-        throw new AppError("Order not found", 404);
-    }
-
-    const currentStatus = orderRow.status as OrderStatus;
-
-    // Check whether this transition is allowed
-    if (!allowedTransitions[currentStatus].includes(newStatus)) {
+    if (!allowedTransitions[currentStatus]?.includes(newStatus)) {
         throw new AppError(
             `Cannot change order status from ${currentStatus} to ${newStatus}`,
             400
         );
     }
 
-    // Update the order status
-    const updatedOrder = await pool.query(
-        `UPDATE orders
-         SET status = $1
-         WHERE id = $2
-         RETURNING *`,
-        [newStatus, orderId]
-    );
-
-    return updatedOrder.rows[0];
+    return prisma.orders.update({
+        where: { id: orderId },
+        data: { status: newStatus }
+    });
 };
