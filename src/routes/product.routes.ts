@@ -14,7 +14,7 @@ import {authorizeAdmin} from "../middleware/admin.middleware.js"
 const router = Router();
 
 // GET all products
-router.get("/",authenticateUser, getAllProducts);
+router.get("/", getAllProducts);
 
 // GET product by ID
 router.get("/:id",authenticateUser, getProductById);

@@ -4,7 +4,7 @@ import type { Request, Response } from "express";
 
 import { AppError } from "./utils/AppError.js";
 import productRoutes from "./routes/product.routes.js";
-import userRoutes from "../src/routes/user.routes.js";
+import userRoutes from "./routes/user.routes.js";
 import orderRoutes from "./routes/order.routes.js";
 
 const app = express();
